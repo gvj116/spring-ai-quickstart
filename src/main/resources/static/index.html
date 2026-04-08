@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spring AI Quickstart</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
+        h1 { margin-bottom: 0.5rem; }
+        .muted { color: #666; margin-top: 0; }
+        .controls { display: grid; grid-template-columns: 1fr 1fr auto; gap: 0.5rem; margin: 1rem 0; }
+        input, select, button { padding: 0.6rem; font-size: 1rem; }
+        #history { border: 1px solid #ddd; border-radius: 6px; min-height: 280px; padding: 1rem; overflow-y: auto; }
+        .msg { margin: 0.5rem 0; line-height: 1.4; }
+        .user { color: #0a4; }
+        .ai { color: #246; }
+        .row { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+        #message { flex: 1; }
+        .typing {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+        }
+        .typing span {
+            width: 0.45rem;
+            height: 0.45rem;
+            border-radius: 50%;
+            background: #246;
+            opacity: 0.3;
+            animation: blink 1.2s infinite;
+        }
+        .typing span:nth-child(2) { animation-delay: 0.2s; }
+        .typing span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes blink {
+            0%, 80%, 100% { opacity: 0.3; transform: translateY(0); }
+            40% { opacity: 1; transform: translateY(-2px); }
+        }
+    </style>
+</head>
+<body>
+<h1>Spring AI Quickstart</h1>
+<p class="muted">Simple chat, streaming, conversation memory, and structured output.</p>
+
+<div class="controls">
+    <input id="sessionId" placeholder="Session ID (for conversation memory)" value="demo-session" />
+    <select id="mode">
+        <option value="chat">Simple Chat</option>
+        <option value="conversation">Conversation (Memory)</option>
+        <option value="stream">Streaming (SSE)</option>
+        <option value="structured">Structured Output</option>
+    </select>
+    <button id="clearSession">Clear Session</button>
+</div>
+
+<div id="history"></div>
+
+<div class="row">
+    <input id="message" placeholder="Type your message..." />
+    <button id="send">Send</button>
+</div>
+
+<script>
+    const historyEl = document.getElementById("history");
+    const messageEl = document.getElementById("message");
+    const modeEl = document.getElementById("mode");
+    const sessionEl = document.getElementById("sessionId");
+    const sendBtn = document.getElementById("send");
+    const clearBtn = document.getElementById("clearSession");
+
+    function stripThinkBlocks(text) {
+        return (text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    }
+
+    function addLoadingMessage() {
+        const div = document.createElement("div");
+        div.className = "msg ai";
+        div.innerHTML = 'AI: <span class="typing"><span></span><span></span><span></span></span>';
+        historyEl.appendChild(div);
+        historyEl.scrollTop = historyEl.scrollHeight;
+        return div;
+    }
+
+    function addMessage(role, text) {
+        const div = document.createElement("div");
+        div.className = "msg " + (role === "You" ? "user" : "ai");
+        div.textContent = role + ": " + text;
+        historyEl.appendChild(div);
+        historyEl.scrollTop = historyEl.scrollHeight;
+        return div;
+    }
+
+    async function send() {
+        const msg = messageEl.value.trim();
+        if (!msg) return;
+        messageEl.value = "";
+        addMessage("You", msg);
+        sendBtn.disabled = true;
+
+        const mode = modeEl.value;
+        const sessionId = sessionEl.value.trim() || "demo-session";
+        const payload = { message: msg, sessionId: sessionId };
+        const loadingDiv = addLoadingMessage();
+
+        try {
+            if (mode === "stream") {
+            const aiDiv = loadingDiv;
+            aiDiv.textContent = "AI: ";
+            const res = await fetch("/api/chat/stream", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok || !res.body) {
+                aiDiv.textContent = "AI: Stream request failed";
+                return;
+            }
+
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder("utf-8");
+            let full = "";
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                full += decoder.decode(value, { stream: true });
+                aiDiv.textContent = "AI: " + stripThinkBlocks(full);
+            }
+            return;
+        }
+
+        let endpoint = "/api/chat";
+        if (mode === "conversation") endpoint = "/api/chat/conversation";
+        if (mode === "structured") endpoint = "/api/chat/structured";
+
+        const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) {
+            loadingDiv.textContent = "AI: Request failed: " + res.status;
+            return;
+        }
+
+        const json = await res.json();
+        if (mode === "structured") {
+            loadingDiv.textContent = "AI: " + JSON.stringify(json, null, 2);
+        } else {
+            loadingDiv.textContent = "AI: " + stripThinkBlocks(json.reply || "");
+        }
+        } catch (err) {
+            loadingDiv.textContent = "AI: Request failed.";
+        } finally {
+            sendBtn.disabled = false;
+            messageEl.focus();
+        }
+    }
+
+    async function clearSession() {
+        const sessionId = sessionEl.value.trim() || "demo-session";
+        const res = await fetch("/api/session/" + encodeURIComponent(sessionId), { method: "DELETE" });
+        if (res.ok) addMessage("AI", "Session '" + sessionId + "' cleared.");
+        else addMessage("AI", "Could not clear session.");
+    }
+
+    sendBtn.addEventListener("click", send);
+    messageEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") send();
+    });
+    clearBtn.addEventListener("click", clearSession);
+</script>
+</body>
+</html>
