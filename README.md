@@ -145,11 +145,11 @@ curl -X DELETE http://localhost:8080/api/session/team-1
 
 Simple chat:
 
-![Simple Chat](docs/simple-chat.png)
+![Simple Chat](docs/simple.png)
 
 Conversation chat:
 
-![Conversation Chat](docs/conversation-chat.png)
+![Conversation Chat](docs/conversation.png)
 
 ## Customize system prompt
 
